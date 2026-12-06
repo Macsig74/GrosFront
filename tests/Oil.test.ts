@@ -7,6 +7,7 @@ import {
 import { generateOilDeposits } from "@openfront/engine-lib/game/OilDeposits";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { OilDerrickExecution } from "@openfront/engine/execution/OilDerrickExecution";
+import { TrainStationExecution } from "@openfront/engine/execution/TrainStationExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
 import { createTrainStopHandlers } from "@openfront/engine/game/TrainStation";
 import { setup } from "./util/Setup";
@@ -84,6 +85,38 @@ describe("Oil deposits", () => {
     expect(paths.length).toBeGreaterThan(0);
   });
 
+  test("stacked derricks reach farther", () => {
+    const config = game.config();
+    expect(config.oilDerrickRange(2)).toBeGreaterThan(
+      config.oilDerrickRange(1),
+    );
+    expect(config.oilDerrickRange(1)).toBe(config.trainStationMaxRange());
+  });
+
+  test("an oil train takes the route through the most cities", () => {
+    claim(p1, 60, 60, 60);
+    const derrick = p1.buildUnit(UnitType.OilDerrick, game.ref(60, 60), {});
+    const exec = new TrainStationExecution(derrick, true);
+    game.addExecution(exec);
+    // A chain of cities, each within reach of the derrick.
+    for (const x of [30, 90, 120]) {
+      const city = p1.buildUnit(UnitType.City, game.ref(x, 60), {});
+      game.addExecution(new TrainStationExecution(city));
+    }
+    executeTicks(game, 20);
+    const station = (exec as never as { station: unknown }).station;
+    const route = (
+      exec as never as {
+        bestOilRoute: (st: unknown, p: Player) => { unit: unknown }[] | null;
+      }
+    ).bestOilRoute(station, p1);
+    expect(route).not.toBeNull();
+    const cities = route!.filter(
+      (st) => (st.unit as { type(): UnitType }).type() === UnitType.City,
+    );
+    expect(cities.length).toBeGreaterThanOrEqual(2);
+  });
+
   test("a derrick sends trains on a steady beat", () => {
     const config = game.config();
     expect(config.oilTrainInterval(1)).toBe(50);
@@ -130,5 +163,8 @@ describe("Oil trains", () => {
     const oil = p1.gold() - mid;
     expect(plain).toBeGreaterThan(0n);
     expect(oil).toBeGreaterThan(plain * 2n);
+    // Even in our own city oil pays as with a foreign country.
+    const foreign = game.config().trainGold("other", 0, p1);
+    expect(oil).toBe((foreign * 250n) / 100n);
   });
 });

@@ -31,13 +31,17 @@ class TradeStationStopHandler implements TrainStopHandler {
   ): void {
     const stationOwner = station.unit.owner();
     const trainOwner = trainExecution.owner();
+    // GrosFront: oil is paid at the foreign rate even between our own cities.
+    let relation = rel(trainOwner, stationOwner);
+    if (
+      trainExecution.isOil() &&
+      (relation === "self" || relation === "team")
+    ) {
+      relation = "other";
+    }
     const baseGold = mg
       .config()
-      .trainGold(
-        rel(trainOwner, stationOwner),
-        trainExecution.tradeStopsVisited(),
-        trainOwner,
-      );
+      .trainGold(relation, trainExecution.tradeStopsVisited(), trainOwner);
     // GrosFront: a train carrying oil is worth more at every stop.
     const gold = trainExecution.isOil()
       ? (baseGold *

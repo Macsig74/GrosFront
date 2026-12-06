@@ -43,6 +43,8 @@ export class TrainExecution implements Execution {
     private numCars: number,
     // GrosFront: trains born at an oil derrick carry oil and pay more.
     private oil: boolean = false,
+    // GrosFront: an explicit list of stations to drive through (oil trains).
+    private route: TrainStation[] | null = null,
   ) {}
 
   public owner(): Player {
@@ -59,10 +61,10 @@ export class TrainExecution implements Execution {
 
   init(mg: Game, ticks: number): void {
     this.mg = mg;
-    const stations = this.railNetwork.findStationsPath(
-      this.source,
-      this.destination,
-    );
+    const stations =
+      this.route !== null && this.route.length > 1
+        ? this.route.slice()
+        : this.railNetwork.findStationsPath(this.source, this.destination);
     if (!stations || stations.length <= 1) {
       this.active = false;
       return;
@@ -436,6 +438,7 @@ export class TrainExecution implements Execution {
       destination: w.station(this.destination),
       numCars: this.numCars,
       oil: this.oil,
+      route: this.route === null ? null : this.route.map((st) => w.station(st)),
     });
   }
 
@@ -468,6 +471,7 @@ export class TrainExecution implements Execution {
     this.destination = r.station(s.destination);
     this.numCars = s.numCars;
     this.oil = s.oil;
+    this.route = s.route === null ? null : s.route.map((i) => r.station(i));
   }
 }
 
@@ -497,15 +501,17 @@ const TrainExecutionStateSchema = z.object({
   destination: zRef(),
   numCars: zInt().min(0).max(TRAIN_CARS),
   oil: z.boolean(),
+  route: z.array(zRef()).nullable(),
 });
 type TrainExecutionState = z.infer<typeof TrainExecutionStateSchema>;
 
 export const TrainExecutionSnapshot = execSnapshotType({
   name: "Train",
-  version: 2,
+  version: 3,
   schema: TrainExecutionStateSchema,
   cls: () => TrainExecution,
   migrations: {
-    1: (d) => ({ ...d, oil: false }),
+    1: (d) => ({ ...d, oil: false, route: null }),
+    2: (d) => ({ ...d, route: null }),
   },
 });

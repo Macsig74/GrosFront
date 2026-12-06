@@ -875,8 +875,15 @@ export class BuildPreviewController implements Controller {
       case UnitType.HydrogenBomb:
         return this.game.config().nukeMagnitudes(u.type).outer;
       case UnitType.Factory:
-      case UnitType.OilDerrick:
         return this.game.config().trainStationMaxRange();
+      // GrosFront: a stacked derrick reaches farther.
+      case UnitType.OilDerrick: {
+        const existing =
+          u.canUpgrade !== false ? this.game.unit(u.canUpgrade) : undefined;
+        return this.game
+          .config()
+          .oilDerrickRange(existing ? existing.level() + 1 : 1);
+      }
       case UnitType.DefensePost:
         return this.game.config().defensePostRange();
       // GrosFront: trade and paratrooper range of the airport.

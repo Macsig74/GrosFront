@@ -12,6 +12,7 @@ export interface RailNetwork {
   overlappingRailroads(unitType: UnitType, tile: TileRef): TileRef[];
   computeGhostRailPaths(unitType: UnitType, tile: TileRef): TileRef[][];
   recomputeClusters(): void;
+  reconnectStation(unit: Unit): void;
   /** Digest of every station and rail, for the game-state hash. */
   hash(): number;
 }
