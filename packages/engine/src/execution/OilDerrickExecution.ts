@@ -1,7 +1,7 @@
 // GrosFront: an oil derrick is a train station that sends oil trains (see
 // TrainStationExecution and TrainStation: they pay more at every stop).
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
-import { zRef } from "@openfront/engine-lib/snapshot/SnapshotType";
+import { zInt, zRef } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { z } from "zod";
 import { Execution, Game, Unit } from "../game/Game";
 import { execSnapshotType } from "../snapshot/ExecutionSnapshot";
@@ -16,6 +16,10 @@ export class OilDerrickExecution implements Execution {
   private active: boolean = true;
   private game: Game;
   private stationCreated = false;
+  /** Level the rails were last planned for (0: not known yet). */
+  private lastLevel = 0;
+  /** Ticks until the rails are re-planned after an upgrade (0: none). */
+  private reconnectIn = 0;
 
   constructor(private derrick: Unit) {}
 
@@ -32,6 +36,32 @@ export class OilDerrickExecution implements Execution {
       this.active = false;
       return;
     }
+    const level = this.derrick.level();
+    if (this.lastLevel === 0) {
+      this.lastLevel = level;
+    } else if (level > this.lastLevel) {
+      // Stacked: the reach grew, so bring in what is now in range and
+      // re-plan the rails once those new stations exist.
+      this.lastLevel = level;
+      this.promoteNearby();
+      this.reconnectIn = 2;
+    }
+    if (this.reconnectIn > 0 && --this.reconnectIn === 0) {
+      this.game.railNetwork().reconnectStation(this.derrick);
+    }
+  }
+
+  private promoteNearby(): void {
+    const structures = this.game.nearbyUnits(
+      this.derrick.tile()!,
+      this.game.config().oilDerrickRange(this.derrick.level()),
+      [UnitType.City, UnitType.Port, UnitType.Factory, UnitType.OilDerrick],
+    );
+    for (const { unit } of structures) {
+      if (!unit.hasTrainStation()) {
+        this.game.addExecution(new TrainStationExecution(unit));
+      }
+    }
   }
 
   isActive(): boolean {
@@ -43,18 +73,9 @@ export class OilDerrickExecution implements Execution {
   }
 
   private createStation(): void {
-    const structures = this.game.nearbyUnits(
-      this.derrick.tile()!,
-      this.game.config().trainStationMaxRange(),
-      [UnitType.City, UnitType.Port, UnitType.Factory, UnitType.OilDerrick],
-    );
-
+    this.lastLevel = this.derrick.level();
     this.game.addExecution(new TrainStationExecution(this.derrick, true));
-    for (const { unit } of structures) {
-      if (!unit.hasTrainStation()) {
-        this.game.addExecution(new TrainStationExecution(unit));
-      }
-    }
+    this.promoteNearby();
   }
 
   snapshot(w: SnapshotWriter): ExecRecord {
@@ -62,6 +83,8 @@ export class OilDerrickExecution implements Execution {
       active: this.active,
       initialized: this.game !== undefined,
       stationCreated: this.stationCreated,
+      lastLevel: this.lastLevel,
+      reconnectIn: this.reconnectIn,
       derrick: w.unit(this.derrick),
     });
   }
@@ -70,6 +93,8 @@ export class OilDerrickExecution implements Execution {
     this.active = s.active;
     if (s.initialized) this.game = r.game;
     this.stationCreated = s.stationCreated;
+    this.lastLevel = s.lastLevel;
+    this.reconnectIn = s.reconnectIn;
     this.derrick = r.unit(s.derrick);
   }
 }
@@ -78,13 +103,18 @@ const OilDerrickStateSchema = z.object({
   active: z.boolean(),
   initialized: z.boolean(),
   stationCreated: z.boolean(),
+  lastLevel: zInt(),
+  reconnectIn: zInt(),
   derrick: zRef(),
 });
 type OilDerrickState = z.infer<typeof OilDerrickStateSchema>;
 
 export const OilDerrickExecutionSnapshot = execSnapshotType({
   name: "OilDerrick",
-  version: 1,
+  version: 2,
   schema: OilDerrickStateSchema,
   cls: () => OilDerrickExecution,
+  migrations: {
+    1: (d) => ({ ...d, lastLevel: 0, reconnectIn: 0 }),
+  },
 });

@@ -202,6 +202,10 @@ export class Config {
   trainStationMaxRange(): number {
     return 110;
   }
+  /** GrosFront: rail reach of a derrick, +40 per stacked level. */
+  oilDerrickRange(level: number): number {
+    return this.trainStationMaxRange() + 40 * (Math.max(1, level) - 1);
+  }
 
   // GrosFront: radius (tiles) an airport trades and drops paratroopers in.
   // Shared with the client, which draws it.

@@ -6,7 +6,7 @@ import {
   zRef,
 } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { z } from "zod";
-import { Execution, Game, Unit } from "../game/Game";
+import { Execution, Game, Player, Unit } from "../game/Game";
 import { TrainStation } from "../game/TrainStation";
 import { execSnapshotType } from "../snapshot/ExecutionSnapshot";
 import type {
@@ -18,6 +18,9 @@ import { TRAIN_CARS, TrainExecution } from "./TrainExecution";
 
 /** No derrick sends a train while this many trains are already running. */
 const OIL_TRAIN_WORLD_CAP = 250;
+/** Longest oil route (stations) and the search budget (nodes) to find it. */
+const OIL_ROUTE_MAX_STATIONS = 16;
+const OIL_ROUTE_BUDGET = 1500;
 
 export class TrainStationExecution implements Execution {
   private mg: Game;
@@ -82,6 +85,46 @@ export class TrainStationExecution implements Execution {
     return false;
   }
 
+  /**
+   * The simple path out of `start`, over stations the owner can trade with,
+   * that passes the most cities and ports (the rails only link stations in
+   * range, so the radius is respected). A bounded depth-first search that
+   * visits neighbors by id, so every client finds the same route.
+   */
+  private bestOilRoute(
+    start: TrainStation,
+    owner: Player,
+  ): TrainStation[] | null {
+    const isTradeStop = (st: TrainStation) =>
+      st.unit.type() === UnitType.City || st.unit.type() === UnitType.Port;
+    let best: TrainStation[] | null = null;
+    let bestScore = 0;
+    let budget = OIL_ROUTE_BUDGET;
+    const path: TrainStation[] = [start];
+    const visited = new Set<TrainStation>([start]);
+    const visit = (st: TrainStation, score: number) => {
+      if (budget-- <= 0) return;
+      if (path.length > 1 && score > bestScore) {
+        best = path.slice();
+        bestScore = score;
+      }
+      if (path.length >= OIL_ROUTE_MAX_STATIONS) return;
+      const next = st
+        .neighbors()
+        .filter((n) => !visited.has(n) && n.tradeAvailable(owner))
+        .sort((a, b) => a.id - b.id);
+      for (const n of next) {
+        visited.add(n);
+        path.push(n);
+        visit(n, score + (isTradeStop(n) ? 1 : 0));
+        path.pop();
+        visited.delete(n);
+      }
+    };
+    visit(start, 0);
+    return best;
+  }
+
   private spawnTrain(station: TrainStation, currentTick: number) {
     if (this.mg === undefined) throw new Error("Not initialized");
     if (!this.spawnTrains) return;
@@ -105,6 +148,25 @@ export class TrainStationExecution implements Execution {
         return;
       }
     } else if (!this.shouldSpawnTrain()) {
+      return;
+    }
+
+    // GrosFront: a derrick picks the route with the most trade stops.
+    if (this.unit.type() === UnitType.OilDerrick) {
+      const route = this.bestOilRoute(station, owner);
+      if (route === null) return;
+      this.mg.addExecution(
+        new TrainExecution(
+          this.mg.railNetwork(),
+          owner,
+          station,
+          route[route.length - 1],
+          this.numCars,
+          true,
+          route,
+        ),
+      );
+      this.lastSpawnTick = currentTick;
       return;
     }
 

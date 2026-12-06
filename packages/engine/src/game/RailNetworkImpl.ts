@@ -345,6 +345,14 @@ export class RailNetworkImpl implements RailNetwork {
     }
   }
 
+  /** Connect an existing station again, e.g. after its reach grew. */
+  reconnectStation(unit: Unit): void {
+    const station = this._stationManager.findStation(unit);
+    if (!station || station.getCluster() === null) return;
+    this.networkVersion++;
+    this.connectToNearbyStations(station);
+  }
+
   recomputeClusters() {
     if (this.dirtyClusters.size === 0) return;
     this.networkVersion++;
@@ -805,11 +813,17 @@ export class RailNetworkImpl implements RailNetwork {
   }
 
   private connectToNearbyStations(station: TrainStation) {
-    const neighbors = this.game.nearbyUnits(
-      station.tile(),
-      this.game.config().trainStationMaxRange(),
-      [UnitType.City, UnitType.Factory, UnitType.Port, UnitType.OilDerrick],
-    );
+    // GrosFront: a derrick reaches farther the more of them are stacked.
+    const range =
+      station.unit.type() === UnitType.OilDerrick
+        ? this.game.config().oilDerrickRange(station.unit.level())
+        : this.game.config().trainStationMaxRange();
+    const neighbors = this.game.nearbyUnits(station.tile(), range, [
+      UnitType.City,
+      UnitType.Factory,
+      UnitType.Port,
+      UnitType.OilDerrick,
+    ]);
 
     const editedClusters = new Set<Cluster>();
     neighbors.sort((a, b) => a.distSquared - b.distSquared);
